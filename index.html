@@ -1,0 +1,1230 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Calculadora de Derivadas · Análisis Simbólico</title>
+
+<!-- ==========================================================
+     LIBRERÍAS EXTERNAS
+     - KaTeX: renderiza notación matemática real (no símbolos de
+       computador) a partir de código LaTeX.
+     - Math.js: parser de expresiones, evaluación numérica y
+       simplificación algebraica (usamos su parser y su motor de
+       simplificación; la derivación simbólica y el paso a paso
+       son un motor propio, ver más abajo).
+     - Plotly.js: gráfica interactiva con zoom y control deslizante.
+     ========================================================== -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/mathjs@12/lib/browser/math.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+
+<style>
+/* ==========================================================
+   TOKENS DE DISEÑO — tema "pizarra de cálculo"
+   ========================================================== */
+:root{
+  --pizarra: #1f3b34;
+  --pizarra-osc: #142722;
+  --tiza: #f4f1e6;
+  --tiza-tenue: #cdd9d2;
+  --amarillo: #f2c14e;
+  --coral: #ea8768;
+  --azul: #86b8cc;
+  --madera: #7a5238;
+  --madera-osc: #573a27;
+  --sombra: rgba(0,0,0,.35);
+  --radio: 14px;
+}
+*{ box-sizing:border-box; }
+html,body{
+  margin:0; padding:0;
+  background: radial-gradient(ellipse at 20% -10%, rgba(255,255,255,.05), transparent 55%), var(--pizarra-osc);
+  color:var(--tiza);
+  font-family:'Inter', sans-serif;
+  min-height:100vh;
+}
+.marco{
+  max-width:1360px; margin:26px auto; padding:10px;
+  border-radius:22px;
+  background:linear-gradient(160deg, var(--madera), var(--madera-osc));
+  box-shadow:0 30px 60px var(--sombra);
+}
+.pizarra{
+  background:
+    repeating-linear-gradient(0deg, rgba(255,255,255,.018) 0 1px, transparent 1px 34px),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.018) 0 1px, transparent 1px 34px),
+    radial-gradient(circle at 85% 8%, rgba(255,255,255,.05), transparent 40%),
+    var(--pizarra);
+  border-radius:16px;
+  padding:34px 34px 26px;
+}
+header.encabezado{
+  display:flex; align-items:flex-end; justify-content:space-between;
+  flex-wrap:wrap; gap:14px; margin-bottom:14px;
+  border-bottom:1px dashed rgba(244,241,230,.25); padding-bottom:18px;
+}
+h1.titulo{
+  font-family:'Caveat', cursive; font-weight:700; font-size:50px; margin:0;
+  color:var(--tiza); position:relative;
+}
+h1.titulo svg{ position:absolute; left:2px; bottom:-14px; width:260px; max-width:80%; }
+.subtitulo{ font-size:14px; color:var(--tiza-tenue); max-width:480px; line-height:1.5; }
+.chip-tecno{ display:flex; gap:8px; flex-wrap:wrap; }
+.chip{
+  font-family:'IBM Plex Mono', monospace; font-size:11.5px;
+  border:1px solid rgba(244,241,230,.25); color:var(--tiza-tenue);
+  padding:5px 10px; border-radius:100px;
+}
+
+/* Barra de herramientas superior (menú) */
+.barra-herramientas{
+  display:flex; gap:8px; flex-wrap:wrap; margin-bottom:22px;
+}
+.barra-herramientas button{
+  font-family:'Inter',sans-serif; font-size:12.5px; font-weight:600;
+  background:rgba(244,241,230,.07); color:var(--tiza);
+  border:1px solid rgba(244,241,230,.18); border-radius:8px;
+  padding:8px 12px; cursor:pointer;
+}
+.barra-herramientas button:hover{ background:rgba(244,241,230,.14); }
+
+.layout{ display:grid; grid-template-columns:340px 1fr; gap:26px; align-items:start; }
+@media (max-width: 920px){ .layout{ grid-template-columns:1fr; } }
+
+.panel{ background:rgba(244,241,230,.05); border:1px solid rgba(244,241,230,.12); border-radius:var(--radio); padding:20px; }
+.panel + .panel{ margin-top:18px; }
+.etiqueta{ font-family:'Caveat', cursive; font-size:22px; color:var(--amarillo); margin:0 0 10px; font-weight:600; }
+
+label.campo{ display:block; font-size:12.5px; color:var(--tiza-tenue); margin:14px 0 6px; text-transform:uppercase; letter-spacing:.6px; }
+label.campo:first-of-type{ margin-top:0; }
+
+input[type=text], input[type=number], select{
+  width:100%; padding:11px 12px; border-radius:9px;
+  border:1px solid rgba(244,241,230,.2); background:rgba(20,39,34,.65);
+  color:var(--tiza); font-family:'IBM Plex Mono', monospace; font-size:15px;
+}
+input:focus, select:focus{ outline:2px solid var(--azul); outline-offset:1px; }
+
+.paleta{ display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin-top:8px; }
+.paleta button{
+  font-family:'IBM Plex Mono', monospace; font-size:12.5px;
+  background:rgba(244,241,230,.08); border:1px solid rgba(244,241,230,.15);
+  color:var(--tiza); padding:7px 4px; border-radius:7px; cursor:pointer;
+  transition:transform .1s ease, background .15s ease;
+}
+.paleta button:hover{ background:rgba(242,193,78,.22); transform:translateY(-1px); }
+
+input[type=range]{ width:100%; accent-color:var(--coral); }
+.fila-doble{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+
+.casillas{ display:grid; grid-template-columns:1fr 1fr; gap:6px 12px; margin-top:6px; }
+.casillas label{ font-size:12.5px; display:flex; align-items:center; gap:6px; color:var(--tiza-tenue); text-transform:none; letter-spacing:0; margin:0; }
+
+button.principal{
+  width:100%; margin-top:18px; padding:13px; border:none; border-radius:10px;
+  background:linear-gradient(135deg, var(--coral), #d9694c); color:#241109;
+  font-weight:700; font-size:15.5px; cursor:pointer;
+  box-shadow:0 8px 20px rgba(234,135,104,.25); transition:transform .12s ease;
+}
+button.principal:hover{ transform:translateY(-1px); }
+.valor-rango{ font-family:'IBM Plex Mono', monospace; color:var(--amarillo); font-size:13px; }
+
+.tarjeta{ background:rgba(20,39,34,.55); border:1px solid rgba(244,241,230,.12); border-radius:var(--radio); padding:20px 22px; margin-bottom:20px; }
+.tarjeta h2{ font-family:'Caveat', cursive; font-size:27px; margin:0 0 14px; color:var(--amarillo); display:flex; align-items:center; gap:10px; }
+.tarjeta h2::before{ content:''; width:8px; height:8px; border-radius:50%; background:var(--coral); display:inline-block; }
+
+.katex-display{ margin:.4em 0 !important; }
+.expr-caja{ overflow-x:auto; padding:6px 2px; }
+
+.paso{ border-left:3px solid var(--azul); padding:8px 0 8px 14px; margin-bottom:10px; }
+.paso .nombre-regla{ font-size:12px; text-transform:uppercase; letter-spacing:.5px; color:var(--azul); margin-bottom:4px; }
+
+.orden-header{
+  font-family:'Caveat', cursive; font-size:24px; color:var(--tiza); margin:22px 0 8px;
+  border-bottom:1px dashed rgba(244,241,230,.2); padding-bottom:4px;
+}
+.orden-header:first-child{ margin-top:0; }
+
+.grid-analisis{ display:grid; grid-template-columns:repeat(auto-fit, minmax(230px,1fr)); gap:16px; }
+.mini-tarjeta{ background:rgba(244,241,230,.05); border:1px solid rgba(244,241,230,.12); border-radius:10px; padding:14px 16px; }
+.mini-tarjeta h3{ font-size:11.5px; text-transform:uppercase; letter-spacing:.6px; color:var(--tiza-tenue); margin:0 0 8px; }
+.pt-critico{ font-family:'IBM Plex Mono', monospace; font-size:13.5px; display:flex; justify-content:space-between; gap:8px; padding:4px 0; border-bottom:1px solid rgba(244,241,230,.08); }
+.pt-critico span.tipo{ color:var(--amarillo); text-align:right; }
+.linea-intervalo{ font-family:'IBM Plex Mono', monospace; font-size:13px; padding:3px 0; }
+
+#grafica{ height:480px; border-radius:12px; overflow:hidden; background:rgba(255,255,255,.02); }
+
+.aviso-error{ color:var(--coral); font-family:'IBM Plex Mono', monospace; font-size:14px; padding:10px 0; }
+.nota{ font-size:12.5px; color:var(--tiza-tenue); margin-top:10px; font-style:italic; }
+
+.panel-flotante{ display:none; }
+.panel-flotante.abierto{ display:block; }
+.categoria-ejemplo{ margin-bottom:10px; }
+.categoria-ejemplo h4{ font-family:'Caveat', cursive; font-size:19px; color:var(--azul); margin:0 0 6px; }
+.categoria-ejemplo button, #historial button{
+  font-family:'IBM Plex Mono', monospace; font-size:12px; background:rgba(244,241,230,.08);
+  border:1px solid rgba(244,241,230,.15); color:var(--tiza); padding:6px 9px; border-radius:7px;
+  cursor:pointer; margin:0 6px 6px 0;
+}
+.categoria-ejemplo button:hover, #historial button:hover{ background:rgba(134,184,204,.22); }
+
+footer.pie{ text-align:center; color:var(--tiza-tenue); font-size:12px; margin-top:22px; padding-top:14px; border-top:1px dashed rgba(244,241,230,.15); }
+
+@media print{
+  body{ background:white; color:black; }
+  .marco{ box-shadow:none; background:none; }
+  .pizarra{ background:white; }
+  .layout{ grid-template-columns:1fr; }
+  .layout > div:first-child, .barra-herramientas, footer.pie{ display:none; }
+  .tarjeta, .mini-tarjeta{ background:white; border:1px solid #ccc; color:black; }
+  .tarjeta h2, .orden-header{ color:black; }
+}
+</style>
+</head>
+<body>
+
+<div class="marco">
+<div class="pizarra">
+
+<header class="encabezado">
+  <div>
+    <h1 class="titulo">Calculadora de Derivadas
+      <svg viewBox="0 0 280 20"><path d="M4 12 C 60 2, 120 18, 180 8 S 260 14, 276 6" stroke="#ea8768" stroke-width="3" fill="none" stroke-linecap="round"/></svg>
+    </h1>
+    <p class="subtitulo">Deriva paso a paso funciones polinómicas, trigonométricas (directas e inversas), hiperbólicas (directas e inversas), exponenciales, logarítmicas y radicales. Incluye dominio, imagen aproximada, asíntotas, monotonía, concavidad, puntos críticos, inflexión, recta tangente y recta normal.</p>
+  </div>
+  <div class="chip-tecno">
+    <span class="chip">Math.js</span>
+    <span class="chip">KaTeX</span>
+    <span class="chip">Plotly.js</span>
+  </div>
+</header>
+
+<!-- Menú superior: ejemplos, historial y exportación -->
+<div class="barra-herramientas">
+  <button onclick="alternarPanel('panelEjemplos')">📚 Ejemplos</button>
+  <button onclick="alternarPanel('panelHistorial')">🕘 Historial</button>
+  <button onclick="imprimir()">🖨️ Imprimir / Guardar como PDF</button>
+  <button onclick="exportarTXT()">⬇ Descargar TXT</button>
+  <button onclick="exportarLatex()">⬇ Descargar LaTeX</button>
+</div>
+
+<div id="panelEjemplos" class="panel panel-flotante"></div>
+<div id="panelHistorial" class="panel panel-flotante">
+  <p class="etiqueta">Funciones recientes</p>
+  <div id="historial"></div>
+</div>
+
+<div class="layout">
+
+  <!-- ================= PANEL DE CONTROLES ================= -->
+  <div>
+    <div class="panel">
+      <p class="etiqueta">Función f(x)</p>
+      <label class="campo">Escribe tu función</label>
+      <input type="text" id="funcion" value="x^3 - 6*x^2 + 9.5*x - 2" oninput="vistaPrevia()">
+      <div class="expr-caja" id="vistaPreviaFuncion" style="margin-top:6px; min-height:1.4em;"></div>
+
+      <label class="campo">Insertar términos</label>
+      <div class="paleta" id="paleta"></div>
+
+      <label class="campo">Orden de la derivada (n)</label>
+      <input type="number" id="orden" min="1" max="15" value="1">
+      <p class="nota" style="margin-top:4px;">Máximo n = 15 para mantener la fluidez del navegador. A partir de la 7ª derivada solo se muestra el resultado simplificado de cada orden (sin cada micro-paso) para no saturar la pantalla.</p>
+
+      <div class="fila-doble">
+        <div>
+          <label class="campo">Punto de tangencia x₀</label>
+          <input type="number" id="x0" value="1" step="0.1">
+        </div>
+        <div>
+          <label class="campo">Decimales mostrados</label>
+          <input type="number" id="decimales" value="4" min="0" max="8">
+        </div>
+      </div>
+
+      <label class="campo">Intervalo de la gráfica: <span class="valor-rango" id="valorRango">±10</span></label>
+      <input type="range" id="rango" min="2" max="25" step="0.5" value="10" oninput="actualizarValorRango()">
+
+      <label class="campo">Curvas visibles en la gráfica</label>
+      <div class="casillas">
+        <label><input type="checkbox" id="chk_f" checked> f(x) original</label>
+        <label><input type="checkbox" id="chk_d1" checked> f'(x)</label>
+        <label><input type="checkbox" id="chk_d2"> f''(x)</label>
+        <label><input type="checkbox" id="chk_d3"> f'''(x)</label>
+        <label><input type="checkbox" id="chk_tangente" checked> Recta tangente</label>
+        <label><input type="checkbox" id="chk_normal"> Recta normal</label>
+        <label><input type="checkbox" id="chk_criticos" checked> Puntos críticos</label>
+        <label><input type="checkbox" id="chk_raices" checked> Raíces</label>
+      </div>
+
+      <button class="principal" onclick="analizar()">Calcular derivada</button>
+    </div>
+  </div>
+
+  <!-- ================= RESULTADOS ================= -->
+  <div>
+
+    <div class="tarjeta">
+      <h2>Función analizada</h2>
+      <div class="expr-caja" id="funcionTex"></div>
+      <div id="dominio" style="margin-top:10px; font-size:14px; color:var(--tiza-tenue);"></div>
+    </div>
+
+    <div class="tarjeta">
+      <h2>Procedimiento paso a paso</h2>
+      <div id="pasos"></div>
+    </div>
+
+    <div class="tarjeta">
+      <h2>Resultado</h2>
+      <div class="expr-caja" id="resultadoTex"></div>
+    </div>
+
+    <div class="tarjeta">
+      <h2>Análisis de la derivada mostrada</h2>
+      <div class="grid-analisis">
+        <div class="mini-tarjeta">
+          <h3>Raíces / eje X y eje Y</h3>
+          <div id="raices"></div>
+        </div>
+        <div class="mini-tarjeta">
+          <h3>Puntos críticos (clasificados con f'')</h3>
+          <div id="criticos"></div>
+        </div>
+        <div class="mini-tarjeta">
+          <h3>Puntos de inflexión</h3>
+          <div id="inflexion"></div>
+        </div>
+        <div class="mini-tarjeta">
+          <h3>Monotonía (crece / decrece)</h3>
+          <div id="monotonia"></div>
+        </div>
+        <div class="mini-tarjeta">
+          <h3>Concavidad</h3>
+          <div id="concavidad"></div>
+        </div>
+        <div class="mini-tarjeta">
+          <h3>Asíntotas (estimado numéricamente)</h3>
+          <div id="asintotas"></div>
+        </div>
+        <div class="mini-tarjeta">
+          <h3>Imagen aproximada en el intervalo</h3>
+          <div id="imagen"></div>
+        </div>
+        <div class="mini-tarjeta">
+          <h3>Recta tangente en x₀ (sobre f)</h3>
+          <div id="tangente"></div>
+        </div>
+        <div class="mini-tarjeta">
+          <h3>Recta normal en x₀ (sobre f)</h3>
+          <div id="normal"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tarjeta">
+      <h2>Gráfica interactiva</h2>
+      <div id="grafica"></div>
+      <p class="nota">Usa el control deslizante inferior de la gráfica para hacer zoom en el eje X. Activa o desactiva curvas en el panel izquierdo.</p>
+    </div>
+
+  </div>
+</div>
+
+<footer class="pie">Herramienta educativa de apoyo para cálculo diferencial. Los cálculos de imagen y asíntotas son estimaciones numéricas sobre el intervalo mostrado, no demostraciones simbólicas exactas.</footer>
+</div>
+</div>
+
+<script>
+/* ======================================================================
+   SECCIÓN 1 — PALETA DE INSERCIÓN RÁPIDA (calculadora científica)
+   Botones que insertan texto en el campo de función en la posición
+   actual del cursor.
+   ====================================================================== */
+const terminos = [
+  ['sin(x)','sin('], ['cos(x)','cos('], ['tan(x)','tan('],
+  ['cot(x)','cot('], ['sec(x)','sec('], ['csc(x)','csc('],
+  ['sin⁻¹','asin('], ['cos⁻¹','acos('], ['tan⁻¹','atan('],
+  ['cot⁻¹','acot('], ['sec⁻¹','asec('], ['csc⁻¹','acsc('],
+  ['sinh(x)','sinh('], ['cosh(x)','cosh('], ['tanh(x)','tanh('],
+  ['coth(x)','coth('], ['sech(x)','sech('], ['csch(x)','csch('],
+  ['sinh⁻¹','asinh('], ['cosh⁻¹','acosh('], ['tanh⁻¹','atanh('],
+  ['ln(x)','log('], ['log₁₀','log10('], ['log₂','log2('],
+  ['√x','sqrt('], ['∛x','cbrt('], ['eˣ','exp('],
+  ['|x|','abs('], ['π','pi'], ['e','e'], ['( )','('], ['xⁿ','^'],
+];
+const paletaDiv = document.getElementById('paleta');
+terminos.forEach(([etiqueta, insertar])=>{
+  const b = document.createElement('button');
+  b.textContent = etiqueta; b.type = 'button';
+  b.onclick = ()=> insertarEnFuncion(insertar);
+  paletaDiv.appendChild(b);
+});
+
+function insertarEnFuncion(texto){
+  const input = document.getElementById('funcion');
+  const inicio = input.selectionStart ?? input.value.length;
+  const fin = input.selectionEnd ?? input.value.length;
+  input.value = input.value.slice(0,inicio) + texto + input.value.slice(fin);
+  const cursor = inicio + texto.length;
+  input.focus();
+  input.setSelectionRange(cursor, cursor);
+}
+
+function actualizarValorRango(){
+  document.getElementById('valorRango').textContent = '±' + document.getElementById('rango').value;
+}
+
+/* Vista previa en tiempo real: mientras el usuario escribe, se intenta
+   interpretar la expresión y mostrarla en notación matemática (KaTeX).
+   Si la expresión aún está incompleta (por ejemplo "sin(" mientras se
+   escribe), simplemente no actualiza el render anterior, en vez de
+   mostrar un error molesto en cada tecla. */
+function vistaPrevia(){
+  const cont = document.getElementById('vistaPreviaFuncion');
+  const valor = document.getElementById('funcion').value.trim();
+  if(!valor){ cont.innerHTML = ''; return; }
+  try{
+    const nodo = math.parse(valor);
+    tex(cont, `f(x) = ${nodo.toTex()}`);
+  }catch(e){
+    // Expresión incompleta mientras se escribe: no se sobreescribe,
+    // se deja el último render válido para no parpadear con errores.
+  }
+}
+
+/* ======================================================================
+   SECCIÓN 2 — PANEL DE EJEMPLOS Y PANEL DE HISTORIAL
+   ====================================================================== */
+const ejemplos = {
+  'Polinomios': ['x^3 - 6*x^2 + 9*x', '2*x^4 - 3*x^2 + 5', '0.5*x^2 - 3.2*x + 1'],
+  'Trigonométricas': ['sin(x)*cos(x)', 'tan(x^2)', 'sin(x)/x'],
+  'Exponenciales': ['exp(sin(x))', '2^x', 'x*exp(-x)'],
+  'Logarítmicas': ['log(x)', 'log(sqrt(x))', 'x*log(x)'],
+  'Compuestas / racionales': ['sqrt(1-x^2)', '(x^2+1)/(x-3)', 'cos(3*x+5)'],
+};
+(function construirPanelEjemplos(){
+  const cont = document.getElementById('panelEjemplos');
+  cont.innerHTML = '<p class="etiqueta">Ejemplos por categoría</p>';
+  Object.entries(ejemplos).forEach(([categoria, lista])=>{
+    const bloque = document.createElement('div');
+    bloque.className = 'categoria-ejemplo';
+    const titulo = document.createElement('h4');
+    titulo.textContent = categoria;
+    bloque.appendChild(titulo);
+    lista.forEach(expr=>{
+      const b = document.createElement('button');
+      b.type='button'; b.textContent = expr;
+      b.onclick = ()=>{ document.getElementById('funcion').value = expr; analizar(); };
+      bloque.appendChild(b);
+    });
+    cont.appendChild(bloque);
+  });
+})();
+
+function alternarPanel(id){
+  const panel = document.getElementById(id);
+  const otro = id === 'panelEjemplos' ? 'panelHistorial' : 'panelEjemplos';
+  document.getElementById(otro).classList.remove('abierto');
+  panel.classList.toggle('abierto');
+}
+
+const CLAVE_HISTORIAL = 'calc_derivadas_historial_v1';
+function cargarHistorial(){
+  try{ return JSON.parse(localStorage.getItem(CLAVE_HISTORIAL) || '[]'); }
+  catch(e){ return []; }
+}
+function guardarEnHistorial(expr){
+  let hist = cargarHistorial().filter(h => h !== expr);
+  hist.unshift(expr);
+  hist = hist.slice(0,8);
+  try{ localStorage.setItem(CLAVE_HISTORIAL, JSON.stringify(hist)); }catch(e){ /* almacenamiento no disponible */ }
+  pintarHistorial();
+}
+function pintarHistorial(){
+  const cont = document.getElementById('historial');
+  const hist = cargarHistorial();
+  cont.innerHTML = hist.length ? '' : '<span class="nota">Aún no hay funciones recientes.</span>';
+  hist.forEach(expr=>{
+    const b = document.createElement('button');
+    b.type='button'; b.textContent = expr;
+    b.onclick = ()=>{ document.getElementById('funcion').value = expr; analizar(); };
+    cont.appendChild(b);
+  });
+}
+
+/* ======================================================================
+   SECCIÓN 3 — CONSTRUCTORES DE NODOS DE MATH.JS
+   Envoltorios cortos para construir el árbol simbólico de la derivada
+   (ConstantNode, SymbolNode, OperatorNode, FunctionNode, ParenthesisNode).
+   ====================================================================== */
+const C   = v => new math.ConstantNode(v);
+const Sym = n => new math.SymbolNode(n);
+const Op  = (op,fn,args) => new math.OperatorNode(op,fn,args);
+const Fn  = (nombre,args) => new math.FunctionNode(Sym(nombre), args);
+const Par = n => new math.ParenthesisNode(n);
+
+const neg = n => Op('-','unaryMinus',[n]);
+const add = (a,b) => Op('+','add',[a,b]);
+const sub = (a,b) => Op('-','subtract',[a,b]);
+const div = (a,b) => Op('/','divide',[a,b]);
+const pow = (a,b) => Op('^','pow',[a,b]);
+
+function esCero(n){ return n && n.type==='ConstantNode' && Number(n.value)===0; }
+function esUno(n){ return n && n.type==='ConstantNode' && Number(n.value)===1; }
+// Multiplicación que simplifica automáticamente los casos "*0" y "*1"
+function mul(a,b){
+  if(esCero(a) || esCero(b)) return C(0);
+  if(esUno(a)) return b;
+  if(esUno(b)) return a;
+  return Op('*','multiply',[a,b]);
+}
+// Determina si un subárbol contiene la variable independiente x
+function contieneX(nodo){
+  return nodo.filter(n => n.isSymbolNode && n.name === 'x').length > 0;
+}
+
+/* ======================================================================
+   SECCIÓN 4 — TABLA DE DERIVADAS DE FUNCIONES (derivada "externa",
+   antes de aplicar la regla de la cadena). Cubre: trigonométricas,
+   trigonométricas inversas, hiperbólicas, hiperbólicas inversas,
+   exponencial, logaritmos (natural, base 10, base 2), raíces y valor
+   absoluto.
+   ====================================================================== */
+const reglasFn = {
+  sin:  u => Fn('cos',[u]),
+  cos:  u => neg(Fn('sin',[u])),
+  tan:  u => pow(Fn('sec',[u]), C(2)),
+  cot:  u => neg(pow(Fn('csc',[u]), C(2))),
+  sec:  u => mul(Fn('sec',[u]), Fn('tan',[u])),
+  csc:  u => neg(mul(Fn('csc',[u]), Fn('cot',[u]))),
+  asin: u => div(C(1), Fn('sqrt',[sub(C(1), pow(Par(u), C(2)))])),
+  acos: u => neg(reglasFn.asin(u)),
+  atan: u => div(C(1), add(C(1), pow(Par(u), C(2)))),
+  acot: u => neg(reglasFn.atan(u)),
+  asec: u => div(C(1), mul(Fn('abs',[u]), Fn('sqrt',[sub(pow(Par(u), C(2)), C(1))]))),
+  acsc: u => neg(reglasFn.asec(u)),
+  sinh: u => Fn('cosh',[u]),
+  cosh: u => Fn('sinh',[u]),
+  tanh: u => sub(C(1), pow(Fn('tanh',[u]), C(2))),
+  coth: u => neg(pow(Fn('csch',[u]), C(2))),
+  sech: u => neg(mul(Fn('sech',[u]), Fn('tanh',[u]))),
+  csch: u => neg(mul(Fn('csch',[u]), Fn('coth',[u]))),
+  asinh:u => div(C(1), Fn('sqrt',[add(pow(Par(u), C(2)), C(1))])),
+  acosh:u => div(C(1), Fn('sqrt',[sub(pow(Par(u), C(2)), C(1))])),
+  atanh:u => div(C(1), sub(C(1), pow(Par(u), C(2)))),
+  exp:  u => Fn('exp',[u]),
+  log:  u => div(C(1), u),
+  log10:u => div(C(1), mul(u, Fn('log',[C(10)]))),
+  log2: u => div(C(1), mul(u, Fn('log',[C(2)]))),
+  sqrt: u => div(C(1), mul(C(2), Fn('sqrt',[u]))),
+  cbrt: u => div(C(1), mul(C(3), pow(Fn('cbrt',[u]), C(2)))),
+  abs:  u => div(u, Fn('abs',[u])),
+};
+
+// Nombres de regla en español, usados como encabezado de cada paso
+const nombresReglaFn = {
+  sin:'Derivada del seno', cos:'Derivada del coseno', tan:'Derivada de la tangente',
+  cot:'Derivada de la cotangente', sec:'Derivada de la secante', csc:'Derivada de la cosecante',
+  asin:'Derivada del arcoseno', acos:'Derivada del arcocoseno', atan:'Derivada del arcotangente',
+  acot:'Derivada del arcocotangente', asec:'Derivada del arcosecante', acsc:'Derivada del arcocosecante',
+  sinh:'Derivada del seno hiperbólico', cosh:'Derivada del coseno hiperbólico', tanh:'Derivada de la tangente hiperbólica',
+  coth:'Derivada de la cotangente hiperbólica', sech:'Derivada de la secante hiperbólica', csch:'Derivada de la cosecante hiperbólica',
+  asinh:'Derivada del argumento seno hiperbólico inverso', acosh:'Derivada del argumento coseno hiperbólico inverso', atanh:'Derivada del argumento tangente hiperbólica inversa',
+  exp:'Derivada de la función exponencial', log:'Derivada del logaritmo natural',
+  log10:'Derivada del logaritmo base 10', log2:'Derivada del logaritmo base 2',
+  sqrt:'Derivada de la raíz cuadrada', cbrt:'Derivada de la raíz cúbica', abs:'Derivada del valor absoluto',
+};
+
+/* ======================================================================
+   SECCIÓN 5 — MOTOR DE DERIVACIÓN SIMBÓLICA CON REGISTRO DE PASOS
+   Recorre el árbol de la expresión (generado por math.parse) y aplica,
+   recursivamente, la regla de derivación correspondiente a cada nodo:
+   suma/resta, múltiplo constante, producto, cociente, potencia (con
+   cadena), exponencial de base constante, derivación logarítmica
+   (base y exponente variables) y regla de la cadena para funciones.
+   Cada aplicación de regla queda registrada en el arreglo "pasos" en
+   forma de {regla, tex} para mostrarse en la interfaz.
+   ====================================================================== */
+function derivar(nodoOriginal, pasos){
+  let nodo = nodoOriginal;
+  if(nodo.type === 'ParenthesisNode') nodo = nodo.content;
+
+  // --- Caso base: constante ---
+  if(nodo.type === 'ConstantNode'){
+    pasos.push({regla:'Derivada de una constante', tex:`\\dfrac{d}{dx}\\left(${nodo.toTex()}\\right)=0`});
+    return C(0);
+  }
+
+  // --- Caso base: variable x, o cualquier otro símbolo (tratado como constante) ---
+  if(nodo.type === 'SymbolNode'){
+    if(nodo.name === 'x'){
+      pasos.push({regla:'Variable independiente', tex:`\\dfrac{d}{dx}\\left(x\\right)=1`});
+      return C(1);
+    }
+    pasos.push({regla:'Derivada de una constante', tex:`\\dfrac{d}{dx}\\left(${nodo.toTex()}\\right)=0`});
+    return C(0);
+  }
+
+  // --- Operadores: +, -, unaryMinus, *, /, ^ ---
+  if(nodo.type === 'OperatorNode'){
+    const fn = nodo.fn;
+
+    if(fn === 'add' || fn === 'subtract'){
+      const [a,b] = nodo.args;
+      pasos.push({regla:'Identificamos una suma/resta de términos', tex:`\\text{Término 1: } ${a.toTex()} \\qquad \\text{Término 2: } ${b.toTex()}`});
+      const da = derivar(a, pasos);
+      const db = derivar(b, pasos);
+      const resultado = Op(nodo.op, fn, [da, db]);
+      pasos.push({regla: fn==='add' ? 'Aplicamos la regla de la suma y sustituimos' : 'Aplicamos la regla de la resta y sustituimos',
+        tex:`\\dfrac{d}{dx}\\Big(${nodo.toTex()}\\Big) = ${resultado.toTex()}`});
+      return resultado;
+    }
+
+    if(fn === 'unaryMinus'){
+      const a = nodo.args[0];
+      const da = derivar(a, pasos);
+      const resultado = neg(da);
+      pasos.push({regla:'Derivada del opuesto', tex:`\\dfrac{d}{dx}\\Big(-${a.toTex()}\\Big) = ${resultado.toTex()}`});
+      return resultado;
+    }
+
+    if(fn === 'multiply'){
+      const [u,v] = nodo.args;
+      const uConst = !contieneX(u), vConst = !contieneX(v);
+
+      if(uConst){
+        pasos.push({regla:'Identificamos un múltiplo constante', tex:`c = ${u.toTex()} \\qquad v(x) = ${v.toTex()}`});
+        const dv = derivar(v, pasos);
+        const resultado = mul(u, dv);
+        pasos.push({regla:'Aplicamos (c\\cdot v)\' = c\\cdot v\' y sustituimos', tex:`\\dfrac{d}{dx}\\Big(${nodo.toTex()}\\Big) = ${u.toTex()}\\cdot ${dv.toTex()}`});
+        return resultado;
+      }
+      if(vConst){
+        pasos.push({regla:'Identificamos un múltiplo constante', tex:`c = ${v.toTex()} \\qquad u(x) = ${u.toTex()}`});
+        const du = derivar(u, pasos);
+        const resultado = mul(v, du);
+        pasos.push({regla:'Aplicamos (c\\cdot u)\' = c\\cdot u\' y sustituimos', tex:`\\dfrac{d}{dx}\\Big(${nodo.toTex()}\\Big) = ${v.toTex()}\\cdot ${du.toTex()}`});
+        return resultado;
+      }
+
+      // Producto de dos funciones no constantes: regla del producto
+      pasos.push({regla:'Identificamos un producto de funciones', tex:`u = ${u.toTex()} \\qquad v = ${v.toTex()}`});
+      pasos.push({regla:'Aplicamos la regla del producto', tex:`(u\\cdot v)' = u'\\cdot v + u\\cdot v'`});
+      const du = derivar(u, pasos);
+      const dv = derivar(v, pasos);
+      const resultado = add(mul(du,v), mul(u,dv));
+      pasos.push({regla:'Sustituimos y obtenemos', tex:`\\dfrac{d}{dx}\\Big(${nodo.toTex()}\\Big) = ${du.toTex()}\\cdot ${v.toTex()} + ${u.toTex()}\\cdot ${dv.toTex()}`});
+      return resultado;
+    }
+
+    if(fn === 'divide'){
+      const [u,v] = nodo.args;
+      pasos.push({regla:'Identificamos un cociente de funciones', tex:`u = ${u.toTex()} \\qquad v = ${v.toTex()}`});
+      pasos.push({regla:'Aplicamos la regla del cociente', tex:`\\left(\\dfrac{u}{v}\\right)' = \\dfrac{u'v - uv'}{v^2}`});
+      const du = derivar(u, pasos);
+      const dv = derivar(v, pasos);
+      const resultado = div(sub(mul(du,v), mul(u,dv)), pow(Par(v), C(2)));
+      pasos.push({regla:'Sustituimos y obtenemos',
+        tex:`\\dfrac{d}{dx}\\left(\\dfrac{${u.toTex()}}{${v.toTex()}}\\right) = \\dfrac{${du.toTex()}\\cdot ${v.toTex()} - ${u.toTex()}\\cdot ${dv.toTex()}}{\\left(${v.toTex()}\\right)^2}`});
+      return resultado;
+    }
+
+    if(fn === 'pow'){
+      const [base, exp] = nodo.args;
+      const baseTieneX = contieneX(base), expTieneX = contieneX(exp);
+
+      // Caso u(x)^n, n constante: regla de la potencia + cadena
+      if(baseTieneX && !expTieneX){
+        pasos.push({regla:'Identificamos una potencia u(x)^n', tex:`u = ${base.toTex()} \\qquad n = ${exp.toTex()}`});
+        pasos.push({regla:'Aplicamos la regla de la potencia (con cadena)', tex:`(u^n)' = n\\cdot u^{n-1}\\cdot u'`});
+        const dbase = derivar(base, pasos);
+        const nuevoExp = sub(exp, C(1));
+        const resultado = mul(mul(exp, pow(Par(base), nuevoExp)), dbase);
+        pasos.push({regla:'Sustituimos y obtenemos',
+          tex:`\\dfrac{d}{dx}\\Big(${nodo.toTex()}\\Big) = ${exp.toTex()}\\cdot ${base.toTex()}^{${nuevoExp.toTex()}}\\cdot ${dbase.toTex()}`});
+        return resultado;
+      }
+      // Caso a^u(x), base constante: derivada exponencial
+      if(!baseTieneX && expTieneX){
+        pasos.push({regla:'Identificamos una exponencial de base constante', tex:`a = ${base.toTex()} \\qquad u = ${exp.toTex()}`});
+        pasos.push({regla:'Aplicamos (a^u)\' = a^u\\cdot \\ln(a)\\cdot u\'', tex:`(a^u)' = a^u\\ln(a)\\,u'`});
+        const dexp = derivar(exp, pasos);
+        const resultado = mul(mul(nodo, Fn('log',[base])), dexp);
+        pasos.push({regla:'Sustituimos y obtenemos',
+          tex:`\\dfrac{d}{dx}\\Big(${nodo.toTex()}\\Big) = ${nodo.toTex()}\\cdot \\ln(${base.toTex()})\\cdot ${dexp.toTex()}`});
+        return resultado;
+      }
+      // Caso u(x)^v(x): derivación logarítmica
+      if(baseTieneX && expTieneX){
+        pasos.push({regla:'Identificamos base y exponente variables (derivación logarítmica)', tex:`u = ${base.toTex()} \\qquad v = ${exp.toTex()}`});
+        const dbase = derivar(base, pasos);
+        const dexp = derivar(exp, pasos);
+        const resultado = mul(nodo, add(mul(dexp, Fn('log',[base])), mul(exp, div(dbase, base))));
+        pasos.push({regla:'Sustituimos y obtenemos',
+          tex:`\\dfrac{d}{dx}\\Big(${nodo.toTex()}\\Big) = ${nodo.toTex()}\\left(${dexp.toTex()}\\cdot\\ln(${base.toTex()}) + ${exp.toTex()}\\cdot\\dfrac{${dbase.toTex()}}{${base.toTex()}}\\right)`});
+        return resultado;
+      }
+      // Constante elevada a constante
+      pasos.push({regla:'Derivada de una constante', tex:`\\dfrac{d}{dx}\\Big(${nodo.toTex()}\\Big)=0`});
+      return C(0);
+    }
+
+    throw new Error('Operador no soportado: '+fn);
+  }
+
+  // --- Funciones: log con base explícita, y regla de la cadena general ---
+  if(nodo.type === 'FunctionNode'){
+    const nombre = nodo.fn.name;
+
+    if(nombre === 'log' && nodo.args.length === 2){
+      const [u, base] = nodo.args;
+      pasos.push({regla:'Identificamos un logaritmo con base', tex:`u=${u.toTex()}\\qquad b=${base.toTex()}`});
+      const du = derivar(u, pasos);
+      const resultado = div(du, mul(u, Fn('log',[base])));
+      pasos.push({regla:'Sustituimos y obtenemos', tex:`\\dfrac{d}{dx}\\Big(${nodo.toTex()}\\Big) = ${resultado.toTex()}`});
+      return resultado;
+    }
+
+    const u = nodo.args[0];
+    const regla = reglasFn[nombre];
+    if(!regla) throw new Error('Función no soportada: '+nombre);
+    const externa = regla(u);
+    pasos.push({regla:'Identificamos una función compuesta', tex:`u = ${u.toTex()}`});
+    pasos.push({regla: (nombresReglaFn[nombre]||('Derivada de '+nombre)) + ' (regla de la cadena)',
+      tex:`\\dfrac{d}{dx}\\big(\\text{${nombre}}(u)\\big) = ${externa.toTex()}\\cdot u'`});
+    const du = derivar(u, pasos);
+    let resultado;
+    if(esCero(du)) resultado = C(0);
+    else if(esUno(du)) resultado = externa;
+    else resultado = mul(externa, du);
+    pasos.push({regla:'Sustituimos y obtenemos', tex:`\\dfrac{d}{dx}\\Big(${nodo.toTex()}\\Big) = ${resultado.toTex()}`});
+    return resultado;
+  }
+
+  throw new Error('Expresión no soportada.');
+}
+
+/* Deriva "orden" veces consecutivas, simplificando el resultado entre
+   cada iteración con math.simplify (para que la siguiente derivada
+   parta de una expresión ya reducida). Devuelve un arreglo con una
+   entrada por cada orden calculado. */
+function calcularDerivadaOrden(exprStr, orden){
+  let expr = exprStr;
+  const etapas = [];
+  for(let k=1;k<=orden;k++){
+    const nodo = math.parse(expr);
+    const pasos = [];
+    const resultado = derivar(nodo, pasos);
+    let simplificado;
+    try{ simplificado = math.simplify(resultado.toString()); }
+    catch(e){ simplificado = resultado; }
+    etapas.push({
+      orden:k, entradaTex: nodo.toTex(), pasos: pasos,
+      resultadoTex: simplificado.toTex(), resultadoStr: simplificado.toString(),
+    });
+    expr = simplificado.toString();
+  }
+  return etapas;
+}
+
+function etiquetaOrdenTex(n){
+  if(n===1) return "f'(x)";
+  if(n===2) return "f''(x)";
+  if(n===3) return "f'''(x)";
+  return `f^{(${n})}(x)`;
+}
+
+/* ======================================================================
+   SECCIÓN 6 — EVALUACIÓN NUMÉRICA SEGURA Y BÚSQUEDA DE RAÍCES (BISECCIÓN)
+   No se limita a enteros: la bisección converge a raíces decimales.
+   ====================================================================== */
+function evaluarSeguro(exprStr, x){
+  try{
+    const v = math.evaluate(exprStr, {x});
+    return (typeof v === 'number' && isFinite(v)) ? v : null;
+  }catch(e){ return null; }
+}
+
+function buscarCeros(exprStr, xmin, xmax, paso=0.05){
+  let ceros = [];
+  let xPrev = xmin, yPrev = evaluarSeguro(exprStr, xPrev);
+  for(let x = xmin + paso; x <= xmax + 1e-9; x += paso){
+    let y = evaluarSeguro(exprStr, x);
+    if(yPrev !== null && y !== null){
+      if(Math.abs(yPrev) < 1e-7){
+        ceros.push(xPrev);
+      } else if(yPrev*y < 0 && Math.abs(yPrev) < 1e4 && Math.abs(y) < 1e4){
+        // Bisección: descarta cruces "falsos" producidos por asíntotas
+        let a=xPrev, b=x, fa=yPrev;
+        for(let i=0;i<60;i++){
+          const m = (a+b)/2;
+          const fm = evaluarSeguro(exprStr, m);
+          if(fm === null) break;
+          if(fa*fm <= 0){ b=m; } else { a=m; fa=fm; }
+        }
+        ceros.push((a+b)/2);
+      }
+    }
+    xPrev = x; yPrev = y;
+  }
+  return ceros
+    .map(v => Number(v.toFixed(6)))
+    .filter((v,i,arr) => i===0 || Math.abs(v-arr[i-1]) > 1e-3);
+}
+
+// Clasifica un punto crítico usando el criterio de la segunda derivada;
+// si f'' ≈ 0 recurre al cambio de signo de f' como respaldo.
+function clasificarCritico(gPrimaStr, gSegundaStr, x0){
+  const seg = evaluarSeguro(gSegundaStr, x0);
+  if(seg !== null && Math.abs(seg) > 1e-6) return seg > 0 ? 'Mínimo relativo' : 'Máximo relativo';
+  const izq = evaluarSeguro(gPrimaStr, x0-0.01);
+  const der = evaluarSeguro(gPrimaStr, x0+0.01);
+  if(izq===null||der===null) return 'Indeterminado';
+  if(izq>0 && der<0) return 'Máximo relativo';
+  if(izq<0 && der>0) return 'Mínimo relativo';
+  return 'Inflexión / silla';
+}
+
+/* ======================================================================
+   SECCIÓN 7 — DOMINIO, IMAGEN APROXIMADA, ASÍNTOTAS, MONOTONÍA Y
+   CONCAVIDAD (heurísticos: resuelven exactamente los casos simples y
+   describen restricciones para los casos compuestos).
+   ====================================================================== */
+function analizarDominio(exprStr){
+  const simple = exprStr.replace(/\s+/g,'');
+  let m;
+  if(/^sqrt\(x\)$/.test(simple)) return 'Dominio: x ≥ 0, es decir Dom(f) = [0, ∞).';
+  if(/^(log|ln)\(x\)$/.test(simple)) return 'Dominio: x > 0, es decir Dom(f) = (0, ∞).';
+  if((m = simple.match(/^1\/\(x([+-])(\d+(\.\d+)?)\)$/))){
+    const c = m[1] === '-' ? Number(m[2]) : -Number(m[2]);
+    return `Dominio: x ≠ ${c}, es decir Dom(f) = ℝ − {${c}}.`;
+  }
+  const restricciones = [];
+  if(/\bsqrt\(/.test(exprStr)) restricciones.push('el radicando de cada raíz cuadrada debe ser mayor o igual a 0');
+  if(/\blog\(|\blog10\(|\blog2\(/.test(exprStr)) restricciones.push('el argumento de cada logaritmo debe ser mayor que 0');
+  if(/\btan\(|\bsec\(/.test(exprStr)) restricciones.push('no está definida donde cos(x) = 0, es decir x ≠ π/2 + kπ, k ∈ ℤ');
+  if(/\bcot\(|\bcsc\(/.test(exprStr)) restricciones.push('no está definida donde sin(x) = 0, es decir x ≠ kπ, k ∈ ℤ');
+  if(/\basin\(|\bacos\(/.test(exprStr)) restricciones.push('el argumento de arcoseno/arcocoseno debe estar entre −1 y 1');
+  if(/\basec\(|\bacsc\(/.test(exprStr)) restricciones.push('el argumento de arcosecante/arcocosecante debe cumplir |u| ≥ 1');
+  if(/\bacosh\(/.test(exprStr)) restricciones.push('el argumento de acosh debe ser mayor o igual a 1');
+  if(/\batanh\(/.test(exprStr)) restricciones.push('el argumento de atanh debe estar entre −1 y 1');
+  if(/\//.test(exprStr)) restricciones.push('todo denominador debe ser distinto de 0');
+  if(restricciones.length === 0) return 'Dominio: todos los números reales, Dom(f) = (−∞, ∞).';
+  return 'Dominio con restricciones — ' + restricciones.join('; ') + '.';
+}
+
+function estimarImagen(exprStr, xmin, xmax){
+  const vals = [];
+  const paso = (xmax-xmin)/500;
+  for(let x=xmin; x<=xmax; x+=paso){
+    const y = evaluarSeguro(exprStr, x);
+    if(y !== null) vals.push(y);
+  }
+  if(!vals.length) return 'No se pudo estimar en el intervalo mostrado.';
+  return `[${Math.min(...vals).toFixed(4)}, ${Math.max(...vals).toFixed(4)}] (estimado numéricamente sobre el intervalo mostrado; no es la imagen global exacta).`;
+}
+
+function buscarAsintotasVerticales(exprStr, xmin, xmax, paso=0.02){
+  let candidatos = [];
+  let xPrev=xmin, yPrev=evaluarSeguro(exprStr,xPrev);
+  for(let x=xmin+paso; x<=xmax; x+=paso){
+    let y=evaluarSeguro(exprStr,x);
+    if(yPrev!==null && y!==null && Math.sign(yPrev)!==Math.sign(y) && (Math.abs(yPrev)>1e3 || Math.abs(y)>1e3)){
+      candidatos.push(Number(((x+xPrev)/2).toFixed(2)));
+    }
+    xPrev=x; yPrev=y;
+  }
+  return candidatos.filter((v,i,a)=> i===0 || Math.abs(v-a[i-1])>0.5);
+}
+
+function analizarAsintotaLado(exprStr, signo){
+  const xg = signo*1e5, xg2 = signo*2e5;
+  const y1 = evaluarSeguro(exprStr, xg), y2 = evaluarSeguro(exprStr, xg2);
+  if(y1===null || y2===null) return null;
+  if(Math.abs(y2-y1) < 1e-2) return {tipo:'horizontal', valor:y1};
+  const m = (y2-y1)/(xg2-xg);
+  if(isFinite(m) && Math.abs(m) > 1e-6 && Math.abs(m) < 1e3){
+    const b = y1 - m*xg;
+    if(isFinite(b)) return {tipo:'oblicua', m, b};
+  }
+  return null;
+}
+
+// Divide [xmin,xmax] usando los puntos dados como fronteras y evalúa el
+// signo de exprStr en el punto medio de cada subintervalo.
+function construirIntervalosDeSigno(exprStr, puntosFrontera, xmin, xmax){
+  const puntos = [xmin, ...puntosFrontera.filter(p=>p>xmin && p<xmax).sort((a,b)=>a-b), xmax];
+  const salida = [];
+  for(let i=0;i<puntos.length-1;i++){
+    const a=puntos[i], b=puntos[i+1];
+    const val = evaluarSeguro(exprStr, (a+b)/2);
+    salida.push({a,b, signo: val===null? null : Math.sign(val)});
+  }
+  return salida;
+}
+
+/* ======================================================================
+   SECCIÓN 8 — UTILIDADES DE FORMATO Y RENDERIZADO CON KATEX
+   ====================================================================== */
+function tex(elemento, cadena, display=true){
+  elemento.innerHTML = katex.renderToString(cadena, {throwOnError:false, displayMode:display});
+}
+function formatear(n, decimales){
+  if(n === null || n === undefined || !isFinite(n)) return '—';
+  return Number(n.toFixed(decimales)).toString();
+}
+
+/* ======================================================================
+   SECCIÓN 9 — VALIDACIÓN INTELIGENTE DE SINTAXIS (antes de math.parse)
+   Detecta errores típicos y da un mensaje explicativo en español, en
+   vez de solo mostrar el error crudo de la librería.
+   ====================================================================== */
+function validarSintaxis(expr){
+  if(!expr) return 'La función no puede estar vacía.';
+  const abrir = (expr.match(/\(/g)||[]).length;
+  const cerrar = (expr.match(/\)/g)||[]).length;
+  if(abrir !== cerrar) return `Los paréntesis no están balanceados: hay ${abrir} de apertura y ${cerrar} de cierre (por ejemplo "sin(" sin cerrar).`;
+  if(/\(\s*\)/.test(expr)) return 'Hay una función con paréntesis vacíos, por ejemplo "log()". Debes indicar un argumento.';
+  if(/(\+\+|--|\*\*|\/\/|\^\^)/.test(expr)) return 'Hay operadores repetidos por error, por ejemplo "x++". Revisa la expresión.';
+  if(/[+\-*/^]\s*$/.test(expr)) return 'La expresión termina en un operador. Falta un término después.';
+  if(/^[*/^]/.test(expr)) return 'La expresión no puede comenzar con ese operador.';
+  return null;
+}
+
+/* ======================================================================
+   SECCIÓN 10 — FLUJO PRINCIPAL: lee los controles, deriva, analiza y
+   dibuja. Se ejecuta al presionar "Calcular derivada" y al cargar la
+   página.
+   ====================================================================== */
+function analizar(){
+  const funcionInput = document.getElementById('funcion').value.trim();
+  let orden = Number(document.getElementById('orden').value);
+  orden = Math.min(Math.max(1, orden||1), 15);
+  document.getElementById('orden').value = orden;
+  const x0 = Number(document.getElementById('x0').value);
+  const decimales = Number(document.getElementById('decimales').value);
+  const rango = Number(document.getElementById('rango').value);
+
+  const pasosDiv = document.getElementById('pasos');
+  const resultadoDiv = document.getElementById('resultadoTex');
+  const funcionTexDiv = document.getElementById('funcionTex');
+  const dominioDiv = document.getElementById('dominio');
+  const raicesDiv = document.getElementById('raices');
+  const criticosDiv = document.getElementById('criticos');
+  const inflexionDiv = document.getElementById('inflexion');
+  const monotoniaDiv = document.getElementById('monotonia');
+  const concavidadDiv = document.getElementById('concavidad');
+  const asintotasDiv = document.getElementById('asintotas');
+  const imagenDiv = document.getElementById('imagen');
+  const tangenteDiv = document.getElementById('tangente');
+  const normalDiv = document.getElementById('normal');
+
+  pasosDiv.innerHTML = ''; resultadoDiv.innerHTML = '';
+  raicesDiv.innerHTML = ''; criticosDiv.innerHTML = ''; inflexionDiv.innerHTML = '';
+  monotoniaDiv.innerHTML = ''; concavidadDiv.innerHTML = ''; asintotasDiv.innerHTML = '';
+  imagenDiv.innerHTML = ''; tangenteDiv.innerHTML = ''; normalDiv.innerHTML = '';
+
+  // --- Validación previa ---
+  const errorSintaxis = validarSintaxis(funcionInput);
+  if(errorSintaxis){
+    funcionTexDiv.innerHTML = `<div class="aviso-error">${errorSintaxis}</div>`;
+    return;
+  }
+
+  try{
+    const nodoOriginal = math.parse(funcionInput);
+    tex(funcionTexDiv, `f(x) = ${nodoOriginal.toTex()}`);
+    dominioDiv.textContent = analizarDominio(funcionInput);
+
+    // --- Derivadas de orden 1..orden ---
+    const etapas = calcularDerivadaOrden(funcionInput, orden);
+    const etapaFinal = etapas[etapas.length - 1];
+    const derivadaFinalStr = etapaFinal.resultadoStr;
+    const primeraDerivadaStr = etapas[0].resultadoStr;
+
+    // --- Pintar procedimiento paso a paso, agrupado por orden ---
+    etapas.forEach(etapa => {
+      const encabezado = document.createElement('div');
+      encabezado.className = 'orden-header';
+      encabezado.textContent = etapa.orden === 1 ? 'Derivando f(x) — primera derivada' : `Derivando nuevamente — derivada de orden ${etapa.orden}`;
+      pasosDiv.appendChild(encabezado);
+
+      // A partir del orden 7 solo se muestra el resultado simplificado
+      // de cada etapa (sin cada micro-paso) para no saturar la pantalla.
+      if(etapa.orden <= 6){
+        etapa.pasos.forEach(p => {
+          const div = document.createElement('div'); div.className = 'paso';
+          const nombre = document.createElement('div'); nombre.className='nombre-regla'; nombre.textContent = p.regla;
+          const formula = document.createElement('div'); tex(formula, p.tex);
+          div.appendChild(nombre); div.appendChild(formula);
+          pasosDiv.appendChild(div);
+        });
+      }
+
+      const simp = document.createElement('div'); simp.className='paso'; simp.style.borderLeftColor='var(--amarillo)';
+      const nombreSimp = document.createElement('div'); nombreSimp.className='nombre-regla'; nombreSimp.textContent='Resultado simplificado de este orden';
+      const formulaSimp = document.createElement('div');
+      tex(formulaSimp, `${etiquetaOrdenTex(etapa.orden)} = ${etapa.resultadoTex}`);
+      simp.appendChild(nombreSimp); simp.appendChild(formulaSimp);
+      pasosDiv.appendChild(simp);
+    });
+
+    // --- Resultado final ---
+    tex(resultadoDiv, `${etiquetaOrdenTex(orden)} = ${etapaFinal.resultadoTex}`);
+
+    // --- Raíces de la derivada mostrada + intersecciones con los ejes ---
+    const raices = buscarCeros(derivadaFinalStr, -rango, rango);
+    const yIntercepto = evaluarSeguro(derivadaFinalStr, 0);
+    let htmlRaices = raices.length
+      ? raices.map(r=>`<div class="pt-critico"><span>Eje X: x =</span><span>${formatear(r,decimales)}</span></div>`).join('')
+      : '<div class="nota">No se encontraron raíces reales en el intervalo.</div>';
+    htmlRaices += `<div class="pt-critico"><span>Eje Y: f(0) =</span><span>${formatear(yIntercepto,decimales)}</span></div>`;
+    raicesDiv.innerHTML = htmlRaices;
+
+    // --- Puntos críticos e inflexión (usan g' y g'') ---
+    let etapaCritica = null, etapaConcavidad = null;
+    try{ etapaCritica = calcularDerivadaOrden(derivadaFinalStr, 1)[0]; }catch(e){}
+    try{ if(etapaCritica) etapaConcavidad = calcularDerivadaOrden(etapaCritica.resultadoStr, 1)[0]; }catch(e){}
+
+    let criticos = [], inflexion = [];
+    if(etapaCritica){
+      criticos = buscarCeros(etapaCritica.resultadoStr, -rango, rango);
+      if(criticos.length){
+        criticosDiv.innerHTML = criticos.map(c=>{
+          const tipo = etapaConcavidad ? clasificarCritico(etapaCritica.resultadoStr, etapaConcavidad.resultadoStr, c) : 'Sin clasificar';
+          return `<div class="pt-critico"><span>x = ${formatear(c,decimales)}</span><span class="tipo">${tipo}</span></div>`;
+        }).join('');
+      } else {
+        criticosDiv.innerHTML = '<div class="nota">No se encontraron puntos críticos en el intervalo.</div>';
+      }
+    } else {
+      criticosDiv.innerHTML = '<div class="nota">No fue posible calcular puntos críticos.</div>';
+    }
+
+    if(etapaConcavidad){
+      inflexion = buscarCeros(etapaConcavidad.resultadoStr, -rango, rango);
+      inflexionDiv.innerHTML = inflexion.length
+        ? inflexion.map(p=>`<div class="pt-critico"><span>x =</span><span>${formatear(p,decimales)}</span></div>`).join('')
+        : '<div class="nota">No se encontraron puntos de inflexión en el intervalo.</div>';
+    } else {
+      inflexionDiv.innerHTML = '<div class="nota">No fue posible calcular la concavidad.</div>';
+    }
+
+    // --- Monotonía y concavidad por intervalos ---
+    if(etapaCritica){
+      const tramosMonotonia = construirIntervalosDeSigno(etapaCritica.resultadoStr, criticos, -rango, rango);
+      monotoniaDiv.innerHTML = tramosMonotonia.map(t=>{
+        if(t.signo===null) return '';
+        const texto = t.signo>0 ? 'Crece' : (t.signo<0 ? 'Decrece' : 'Constante');
+        return `<div class="linea-intervalo">${texto} en (${formatear(t.a,2)}, ${formatear(t.b,2)})</div>`;
+      }).join('');
+    } else {
+      monotoniaDiv.innerHTML = '<div class="nota">No disponible.</div>';
+    }
+    if(etapaConcavidad){
+      const tramosConcavidad = construirIntervalosDeSigno(etapaConcavidad.resultadoStr, inflexion, -rango, rango);
+      concavidadDiv.innerHTML = tramosConcavidad.map(t=>{
+        if(t.signo===null) return '';
+        const texto = t.signo>0 ? 'Cóncava hacia arriba' : (t.signo<0 ? 'Cóncava hacia abajo' : 'Sin curvatura');
+        return `<div class="linea-intervalo">${texto} en (${formatear(t.a,2)}, ${formatear(t.b,2)})</div>`;
+      }).join('');
+    } else {
+      concavidadDiv.innerHTML = '<div class="nota">No disponible.</div>';
+    }
+
+    // --- Imagen aproximada y asíntotas de la derivada mostrada ---
+    imagenDiv.textContent = estimarImagen(derivadaFinalStr, -rango, rango);
+
+    const asintV = buscarAsintotasVerticales(derivadaFinalStr, -rango, rango);
+    const asintDer = analizarAsintotaLado(derivadaFinalStr, 1);
+    const asintIzq = analizarAsintotaLado(derivadaFinalStr, -1);
+    let htmlAsint = '';
+    asintV.forEach(v => htmlAsint += `<div class="linea-intervalo">Vertical aprox. en x ≈ ${formatear(v,2)}</div>`);
+    if(asintDer) htmlAsint += `<div class="linea-intervalo">Cuando x→+∞: ${asintDer.tipo==='horizontal' ? `y = ${formatear(asintDer.valor,decimales)}` : `y ≈ ${formatear(asintDer.m,decimales)}x + ${formatear(asintDer.b,decimales)}`}</div>`;
+    if(asintIzq) htmlAsint += `<div class="linea-intervalo">Cuando x→−∞: ${asintIzq.tipo==='horizontal' ? `y = ${formatear(asintIzq.valor,decimales)}` : `y ≈ ${formatear(asintIzq.m,decimales)}x + ${formatear(asintIzq.b,decimales)}`}</div>`;
+    asintotasDiv.innerHTML = htmlAsint || '<div class="nota">No se detectaron asíntotas evidentes.</div>';
+
+    // --- Recta tangente y recta normal sobre la función ORIGINAL f(x),
+    //     usando siempre su primera derivada (convención estándar) ---
+    const y0 = evaluarSeguro(funcionInput, x0);
+    const m = evaluarSeguro(primeraDerivadaStr, x0);
+    let tangenteInfo = null;
+    if(y0 !== null && m !== null){
+      const b = y0 - m*x0;
+      tangenteInfo = {m, b, x0, y0};
+      const signoB = b>=0 ? '+' : '−';
+      const contT = document.createElement('div');
+      tex(contT, `y = ${formatear(m,decimales)}x ${signoB} ${formatear(Math.abs(b),decimales)}`, false);
+      tangenteDiv.appendChild(contT);
+      const detT = document.createElement('div'); detT.className='nota';
+      detT.textContent = `Punto (${formatear(x0,decimales)}, ${formatear(y0,decimales)}) con f'(x₀) = ${formatear(m,decimales)}.`;
+      tangenteDiv.appendChild(detT);
+
+      // Recta normal: pendiente perpendicular −1/m
+      if(Math.abs(m) > 1e-9){
+        const mN = -1/m, bN = y0 - mN*x0;
+        const signoBN = bN>=0 ? '+' : '−';
+        const contN = document.createElement('div');
+        tex(contN, `y = ${formatear(mN,decimales)}x ${signoBN} ${formatear(Math.abs(bN),decimales)}`, false);
+        normalDiv.appendChild(contN);
+        window.__ultimaNormal = {m:mN, b:bN, x0, y0, vertical:false};
+      } else {
+        const contN = document.createElement('div');
+        tex(contN, `x = ${formatear(x0,decimales)}`, false);
+        normalDiv.appendChild(contN);
+        window.__ultimaNormal = {x0, y0, vertical:true};
+      }
+    } else {
+      tangenteDiv.innerHTML = '<div class="nota">f(x) o f\'(x) no están definidas en x₀.</div>';
+      normalDiv.innerHTML = '<div class="nota">No disponible.</div>';
+      window.__ultimaNormal = null;
+    }
+
+    // --- Segunda y tercera derivada de f (para curvas opcionales del gráfico) ---
+    let d2Str = null, d3Str = null;
+    try{
+      const etapasExtra = calcularDerivadaOrden(funcionInput, 3);
+      d2Str = etapasExtra[1] ? etapasExtra[1].resultadoStr : null;
+      d3Str = etapasExtra[2] ? etapasExtra[2].resultadoStr : null;
+    }catch(e){ /* funciones muy complejas: se omiten las curvas extra */ }
+
+    graficar({
+      funcionStr: funcionInput,
+      d1Str: primeraDerivadaStr,
+      d2Str, d3Str,
+      derivadaSeleccionadaStr: derivadaFinalStr,
+      criticos, raices, tangente: tangenteInfo,
+      normal: window.__ultimaNormal, rango,
+    });
+
+    // --- Guarda datos para exportar (TXT / LaTeX) e historial ---
+    window.__ultimoCalculo = { funcionTex: nodoOriginal.toTex(), etapas, etiquetaFinal: etiquetaOrdenTex(orden), resultadoFinalTex: etapaFinal.resultadoTex };
+    guardarEnHistorial(funcionInput);
+
+  }catch(err){
+    pasosDiv.innerHTML = '';
+    resultadoDiv.innerHTML = `<div class="aviso-error">No fue posible derivar la expresión: ${err.message}</div>`;
+    funcionTexDiv.innerHTML = '<span class="aviso-error">Revisa la sintaxis de la función.</span>';
+  }
+}
+
+/* ======================================================================
+   SECCIÓN 11 — GRÁFICA INTERACTIVA (Plotly)
+   Dibuja f(x), f'(x), f''(x), f'''(x) (según casillas activas), la
+   derivada seleccionada para el análisis, la recta tangente, la recta
+   normal, los puntos críticos y las raíces.
+   ====================================================================== */
+function graficar(d){
+  const { funcionStr, d1Str, d2Str, d3Str, derivadaSeleccionadaStr, criticos, raices, tangente, normal, rango } = d;
+  const paso = rango/300;
+  const xs=[]; const ys = { f:[], d1:[], d2:[], d3:[], sel:[] };
+  for(let x=-rango; x<=rango; x+=paso){
+    xs.push(x);
+    ys.f.push(evaluarSeguro(funcionStr, x));
+    ys.d1.push(evaluarSeguro(d1Str, x));
+    ys.d2.push(d2Str ? evaluarSeguro(d2Str, x) : null);
+    ys.d3.push(d3Str ? evaluarSeguro(d3Str, x) : null);
+    ys.sel.push(evaluarSeguro(derivadaSeleccionadaStr, x));
+  }
+
+  const datos = [];
+  if(document.getElementById('chk_f').checked)
+    datos.push({x:xs, y:ys.f, mode:'lines', name:'f(x)', line:{color:'#86b8cc', width:1.5, dash:'dot'}});
+  if(document.getElementById('chk_d1').checked)
+    datos.push({x:xs, y:ys.d1, mode:'lines', name:"f'(x)", line:{color:'#9fd6a6', width:1.5}});
+  if(document.getElementById('chk_d2').checked && d2Str)
+    datos.push({x:xs, y:ys.d2, mode:'lines', name:"f''(x)", line:{color:'#c7a6e0', width:1.5}});
+  if(document.getElementById('chk_d3').checked && d3Str)
+    datos.push({x:xs, y:ys.d3, mode:'lines', name:"f'''(x)", line:{color:'#e0a6c7', width:1.5}});
+
+  // La derivada seleccionada para el análisis (orden n) siempre se resalta
+  datos.push({x:xs, y:ys.sel, mode:'lines', name:'Derivada analizada', line:{color:'#f2c14e', width:3}});
+
+  if(document.getElementById('chk_criticos').checked){
+    const cx=(criticos||[]), cy=cx.map(p=>evaluarSeguro(derivadaSeleccionadaStr,p));
+    datos.push({x:cx, y:cy, mode:'markers', name:'Puntos críticos', marker:{size:11, color:'#ea8768', line:{color:'#f4f1e6', width:1}}});
+  }
+  if(document.getElementById('chk_raices').checked){
+    const rx=(raices||[]), ry=rx.map(()=>0);
+    datos.push({x:rx, y:ry, mode:'markers', name:'Raíces', marker:{size:10, color:'#f4f1e6', symbol:'diamond'}});
+  }
+  if(document.getElementById('chk_tangente').checked && tangente){
+    const x1=tangente.x0-rango*0.3, x2=tangente.x0+rango*0.3;
+    datos.push({x:[x1,x2], y:[tangente.m*x1+tangente.b, tangente.m*x2+tangente.b], mode:'lines', name:'Tangente', line:{color:'#e6e6e6', width:2, dash:'dash'}});
+    datos.push({x:[tangente.x0], y:[tangente.y0], mode:'markers', name:'Punto de tangencia', marker:{size:10, color:'#f4f1e6', symbol:'x'}});
+  }
+  if(document.getElementById('chk_normal').checked && normal){
+    if(!normal.vertical){
+      const x1=normal.x0-rango*0.15, x2=normal.x0+rango*0.15;
+      datos.push({x:[x1,x2], y:[normal.m*x1+normal.b, normal.m*x2+normal.b], mode:'lines', name:'Normal', line:{color:'#ea8768', width:2, dash:'dashdot'}});
+    }
+  }
+
+  Plotly.newPlot('grafica', datos, {
+    paper_bgcolor:'transparent', plot_bgcolor:'transparent',
+    font:{color:'#f4f1e6', family:'IBM Plex Mono, monospace', size:11},
+    margin:{t:30,l:45,r:20,b:40},
+    legend:{orientation:'h', y:-0.2},
+    xaxis:{gridcolor:'rgba(244,241,230,.08)', zerolinecolor:'rgba(244,241,230,.3)', rangeslider:{visible:true, bgcolor:'rgba(244,241,230,.05)'}},
+    yaxis:{gridcolor:'rgba(244,241,230,.08)', zerolinecolor:'rgba(244,241,230,.3)'},
+  }, {displaylogo:false, responsive:true});
+}
+
+/* ======================================================================
+   SECCIÓN 12 — EXPORTACIÓN (Imprimir/PDF, TXT, LaTeX)
+   La opción de PDF usa la función nativa "Imprimir" del navegador
+   (Ctrl+P → Guardar como PDF), que es la forma más confiable de
+   generar un PDF fiel sin depender de librerías adicionales.
+   ====================================================================== */
+function imprimir(){ window.print(); }
+
+function descargarArchivo(contenido, nombre, tipo){
+  const blob = new Blob([contenido], {type:tipo});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = nombre; a.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportarTXT(){
+  const f = document.getElementById('funcion').value;
+  const resultado = document.getElementById('resultadoTex').innerText;
+  const pasos = document.getElementById('pasos').innerText;
+  const dominio = document.getElementById('dominio').innerText;
+  const contenido = `CALCULADORA DE DERIVADAS\n\nFunción: f(x) = ${f}\n\n${dominio}\n\nPROCEDIMIENTO PASO A PASO:\n${pasos}\n\nRESULTADO:\n${resultado}\n`;
+  descargarArchivo(contenido, 'derivada.txt', 'text/plain');
+}
+
+function exportarLatex(){
+  const datos = window.__ultimoCalculo;
+  if(!datos){ alert('Primero calcula una derivada.'); return; }
+  let doc = '\\documentclass{article}\n\\usepackage{amsmath}\n\\begin{document}\n\n';
+  doc += `\\section*{Función analizada}\n\\[ f(x) = ${datos.funcionTex} \\]\n\n`;
+  doc += '\\section*{Procedimiento paso a paso}\n';
+  datos.etapas.forEach(etapa=>{
+    doc += `\\subsection*{Derivada de orden ${etapa.orden}}\n`;
+    etapa.pasos.forEach(p=>{ doc += `\\textbf{${p.regla}}\\\\\n\\[ ${p.tex} \\]\n\n`; });
+  });
+  doc += `\\section*{Resultado}\n\\[ ${datos.etiquetaFinal} = ${datos.resultadoFinalTex} \\]\n\n`;
+  doc += '\\end{document}\n';
+  descargarArchivo(doc, 'derivada.tex', 'text/x-tex');
+}
+
+/* ======================================================================
+   SECCIÓN 13 — INICIALIZACIÓN
+   ====================================================================== */
+actualizarValorRango();
+pintarHistorial();
+vistaPrevia();
+analizar();
+</script>
+</body>
+</html>
